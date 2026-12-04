@@ -100,7 +100,6 @@ def run(benchmark: str, task_ids_file: str | Path, n_trials: int, max_budget_usd
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    env = RetailEnv()
     spent, n_attempts, stopped_early, done_trials = 0.0, 0, False, 0
     max_attempt_usd = 0.0  # most expensive attempt seen so far; estimate for the next one
     with open(out_dir / "results.jsonl", "w", encoding="utf-8") as fh:
@@ -112,9 +111,14 @@ def run(benchmark: str, task_ids_file: str | Path, n_trials: int, max_budget_usd
                         # TODO(Pre-flight 1 – budget cap): HARD cap — stop the whole job before an attempt if spent >= max_budget_usd
                         # OR if spent + max_attempt_usd > max_budget_usd (the next attempt could push spend past the cap).
                         # Checking only spent >= cap lets the job overshoot by one attempt.
-                        raise NotImplementedError("TODO(Pre-flight 1 – budget cap)")
+                        if spent >= max_budget_usd or spent + max_attempt_usd > max_budget_usd:
+                            raise BudgetExceeded(
+                                f"spent {spent:.6f} + next-attempt estimate {max_attempt_usd:.6f} "
+                                f"would exceed cap {max_budget_usd:.2f} USD")
                         # TODO(Pre-flight 2 – reset database): every attempt (retries included) starts from a fresh DB with its own clock
-                        raise NotImplementedError("TODO(Pre-flight 2 – reset database)")
+                        # A brand-new env per attempt: pristine DB copy + its own clock, so no state
+                        # (orders, _meta.updated_at stamps) leaks from a previous attempt or retry.
+                        env = RetailEnv()
                         initial_hash = end_state_hash(env.db)
                         seed = f"{cfg['seed']}|{task_id}|{trial}|{attempt}"
                         ep = run_episode(task, env, h, m, s, seed=seed, max_turns=guard["max_turns"])
